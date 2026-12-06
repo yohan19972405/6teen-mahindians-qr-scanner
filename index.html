@@ -140,7 +140,12 @@
 }
 
  window.addEventListener('message', function(event) {
-  if (!bridgeFrame || event.source !== bridgeFrame.contentWindow) return;
+  if (!bridgeFrame) return;
+
+if (
+  event.origin !== 'https://script.google.com' &&
+  !event.origin.endsWith('.googleusercontent.com')
+) return;
 
   const data = event.data || {};
 
