@@ -98,9 +98,9 @@
   const BRIDGE_URL =
     'https://script.google.com/macros/s/AKfycbx2eAtrGZyu344Hwf55dPeWQnTwUaFRtrsbzOMLMMeFqRDvMHnHl4uYuO95EkKjWfVp/exec?page=bridge';
 
-  const GITHUB_ORIGIN = 'https://yohan19972405.github.io';
 
-  let bridgeWindow = null;
+
+  let bridgeFrame = null;
   let bridgeReady = false;
   let scanner = null;
   let busy = false;
@@ -115,63 +115,61 @@
   }
 
   function connectBridge() {
-    const pin = document.getElementById('pin').value.trim();
+  const pin = document.getElementById('pin').value.trim();
 
-    if (!pin) {
-      setStatus('Please enter the administrator PIN.');
-      return;
-    }
-
-    bridgeWindow = window.open(
-      BRIDGE_URL,
-      'MahindiansCheckInBridge'
-    );
-
-    if (!bridgeWindow) {
-      setStatus('Popup blocked. Allow popups for this website and try again.');
-      return;
-    }
-
-    bridgeReady = false;
-    scanBtn.disabled = true;
-
-    setStatus(
-      'Connecting to the check-in system. Please allow the Google page to open and sign in if requested.'
-    );
+  if (!pin) {
+    setStatus('Please enter the administrator PIN.');
+    return;
   }
 
-  window.addEventListener('message', function(event) {
-    if (!bridgeWindow || event.source !== bridgeWindow) return;
+  bridgeReady = false;
+  scanBtn.disabled = true;
 
-    const data = event.data || {};
+  if (bridgeFrame) {
+    bridgeFrame.remove();
+  }
 
-    if (data.type === 'BRIDGE_READY') {
-      bridgeReady = true;
-      scanBtn.disabled = false;
-      setStatus('Connected. You can now start the camera scanner.');
-      return;
-    }
+  bridgeFrame = document.createElement('iframe');
+  bridgeFrame.src = BRIDGE_URL;
+  bridgeFrame.style.display = 'none';
+  bridgeFrame.title = 'Secure Check-in Bridge';
 
-    if (data.type === 'CHECK_IN_RESULT') {
-      if (data.requestId !== currentRequestId) return;
+  document.body.appendChild(bridgeFrame);
 
-      busy = false;
-      currentRequestId = null;
+  setStatus('Connecting to the check-in system...');
+}
 
-      const result = data.result || {};
-      setStatus(
-        (result.message || 'No response received.') +
-        (result.name ? '\nAttendee: ' + result.name : '') +
-        (result.ticketNo ? '\nTicket: ' + result.ticketNo : '') +
-        (result.time ? '\nTime: ' + result.time : '')
-      );
+ window.addEventListener('message', function(event) {
+  if (!bridgeFrame || event.source !== bridgeFrame.contentWindow) return;
 
-      return;
-    }
-  });
+  const data = event.data || {};
+
+  if (data.type === 'BRIDGE_READY') {
+    bridgeReady = true;
+    scanBtn.disabled = false;
+    setStatus('Connected. You can now start the camera scanner.');
+    return;
+  }
+
+  if (data.type === 'CHECK_IN_RESULT') {
+    if (data.requestId !== currentRequestId) return;
+
+    busy = false;
+    currentRequestId = null;
+
+    const result = data.result || {};
+
+    setStatus(
+      (result.message || 'No response received.') +
+      (result.name ? '\nAttendee: ' + result.name : '') +
+      (result.ticketNo ? '\nTicket: ' + result.ticketNo : '') +
+      (result.time ? '\nTime: ' + result.time : '')
+    );
+  }
+});
 
   async function startScanner() {
-    if (!bridgeReady || !bridgeWindow || bridgeWindow.closed) {
+    if (!bridgeReady || !bridgeFrame || !bridgeFrame.contentWindow) {
       setStatus('Please reconnect to the check-in system.');
       return;
     }
@@ -223,12 +221,12 @@
 
       setStatus('QR detected. Validating ticket...');
 
-      bridgeWindow.postMessage({
-        type: 'CHECK_IN',
-        requestId: currentRequestId,
-        pin: pin,
-        token: decodedText
-      }, '*');
+     bridgeFrame.contentWindow.postMessage({
+  type: 'CHECK_IN',
+  requestId: currentRequestId,
+  pin: pin,
+  token: decodedText
+}, '*');
 
     } catch (error) {
       busy = false;
