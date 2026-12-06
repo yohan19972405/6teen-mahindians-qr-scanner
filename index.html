@@ -1,0 +1,240 @@
+
+<!DOCTYPE html>
+<html>
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>16 Mahindians QR Scanner</title>
+
+  <script src="https://unpkg.com/html5-qrcode"></script>
+
+  <style>
+    body {
+      font-family: Arial, sans-serif;
+      background: #171717;
+      color: white;
+      margin: 0;
+      padding: 20px;
+      text-align: center;
+    }
+
+    .container {
+      max-width: 500px;
+      margin: auto;
+    }
+
+    h1 { color: #D9B66F; }
+
+    input, button {
+      box-sizing: border-box;
+      width: 100%;
+      padding: 14px;
+      margin: 8px 0;
+      border-radius: 6px;
+      font-size: 16px;
+    }
+
+    input { border: 1px solid #aaa; }
+
+    button {
+      background: #D9B66F;
+      border: none;
+      font-weight: bold;
+      cursor: pointer;
+    }
+
+    button:disabled {
+      opacity: 0.5;
+      cursor: not-allowed;
+    }
+
+    #reader {
+      background: white;
+      color: black;
+      margin-top: 15px;
+      border-radius: 8px;
+      overflow: hidden;
+    }
+
+    #status {
+      background: #292929;
+      padding: 16px;
+      margin-top: 15px;
+      border-radius: 8px;
+      min-height: 35px;
+      white-space: pre-wrap;
+    }
+  </style>
+</head>
+
+<body>
+<div class="container">
+
+  <h1>16 ට දහයයි</h1>
+  <h3>6Teen Mahindians QR Check-in</h3>
+
+  <input
+    type="password"
+    id="pin"
+    placeholder="Administrator PIN"
+    autocomplete="off"
+  >
+
+  <button id="connectBtn" onclick="connectBridge()">
+    CONNECT TO CHECK-IN SYSTEM
+  </button>
+
+  <button id="scanBtn" onclick="startScanner()" disabled>
+    START CAMERA SCANNER
+  </button>
+
+  <div id="reader"></div>
+
+  <div id="status">Connect to the check-in system to begin.</div>
+
+</div>
+
+<script>
+  const BRIDGE_URL =
+    'https://script.google.com/macros/s/AKfycbx2eAtrGZyu344Hwf55dPeWQnTwUaFRtrsbzOMLMMeFqRDvMHnHl4uYuO95EkKjWfVp/exec?page=bridge';
+
+  const GITHUB_ORIGIN = 'https://yohan19972405.github.io';
+
+  let bridgeWindow = null;
+  let bridgeReady = false;
+  let scanner = null;
+  let busy = false;
+  let requestNumber = 0;
+  let currentRequestId = null;
+
+  const statusBox = document.getElementById('status');
+  const scanBtn = document.getElementById('scanBtn');
+
+  function setStatus(message) {
+    statusBox.textContent = message;
+  }
+
+  function connectBridge() {
+    const pin = document.getElementById('pin').value.trim();
+
+    if (!pin) {
+      setStatus('Please enter the administrator PIN.');
+      return;
+    }
+
+    bridgeWindow = window.open(
+      BRIDGE_URL,
+      'MahindiansCheckInBridge'
+    );
+
+    if (!bridgeWindow) {
+      setStatus('Popup blocked. Allow popups for this website and try again.');
+      return;
+    }
+
+    bridgeReady = false;
+    scanBtn.disabled = true;
+
+    setStatus(
+      'Connecting to the check-in system. Please allow the Google page to open and sign in if requested.'
+    );
+  }
+
+  window.addEventListener('message', function(event) {
+    if (!bridgeWindow || event.source !== bridgeWindow) return;
+
+    const data = event.data || {};
+
+    if (data.type === 'BRIDGE_READY') {
+      bridgeReady = true;
+      scanBtn.disabled = false;
+      setStatus('Connected. You can now start the camera scanner.');
+      return;
+    }
+
+    if (data.type === 'CHECK_IN_RESULT') {
+      if (data.requestId !== currentRequestId) return;
+
+      busy = false;
+      currentRequestId = null;
+
+      const result = data.result || {};
+      setStatus(
+        (result.message || 'No response received.') +
+        (result.name ? '\nAttendee: ' + result.name : '') +
+        (result.ticketNo ? '\nTicket: ' + result.ticketNo : '') +
+        (result.time ? '\nTime: ' + result.time : '')
+      );
+
+      return;
+    }
+  });
+
+  async function startScanner() {
+    if (!bridgeReady || !bridgeWindow || bridgeWindow.closed) {
+      setStatus('Please reconnect to the check-in system.');
+      return;
+    }
+
+    if (scanner) {
+      setStatus('Camera scanner is already running.');
+      return;
+    }
+
+    try {
+      scanner = new Html5Qrcode('reader');
+
+      await scanner.start(
+        { facingMode: 'environment' },
+        { fps: 10, qrbox: { width: 250, height: 250 } },
+        handleScan,
+        function() {}
+      );
+
+      setStatus('Camera active. Point it at an attendee QR ticket.');
+
+    } catch (error) {
+      scanner = null;
+      setStatus('Camera error: ' + (error.message || String(error)));
+    }
+  }
+
+  async function handleScan(decodedText) {
+    if (busy) return;
+
+    busy = true;
+
+    try {
+      if (scanner) {
+        await scanner.stop();
+        scanner.clear();
+        scanner = null;
+      }
+
+      const pin = document.getElementById('pin').value.trim();
+
+      if (!pin) {
+        busy = false;
+        setStatus('Administrator PIN is missing.');
+        return;
+      }
+
+      currentRequestId = 'request-' + (++requestNumber);
+
+      setStatus('QR detected. Validating ticket...');
+
+      bridgeWindow.postMessage({
+        type: 'CHECK_IN',
+        requestId: currentRequestId,
+        pin: pin,
+        token: decodedText
+      }, GITHUB_ORIGIN);
+
+    } catch (error) {
+      busy = false;
+      setStatus('Scanner error: ' + (error.message || String(error)));
+    }
+  }
+</script>
+</body>
+</html>
